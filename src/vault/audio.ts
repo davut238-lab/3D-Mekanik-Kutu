@@ -47,6 +47,26 @@ export class VaultAudio {
     osc.stop(now + 0.085);
   }
 
+  /** Soft crystalline brass-lens chime when Hint Lens highlights the next target */
+  public playHintLens(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [587.33, 880, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.055, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
+  }
+
   public playPlateSwap(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;

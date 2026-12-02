@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import {
   createGearGeometry,
   CUBE_HALF,
+  HintQueryHost,
+  HintTarget,
+  resolveSwapHint,
   VaultBuildHost,
   VaultChapterController,
 } from './shared';
@@ -368,6 +371,14 @@ export function buildVault1Brass(host: VaultBuildHost): VaultChapterController {
     id: 'v1-back-panel',
     hitbox: backPanelHitbox,
     highlightMesh: backPanelHighlight,
+    shimmerMount: {
+      parent: backPanelGroup,
+      width: 1.94,
+      height: 1.62,
+      zOffset: 0.06,
+    },
+    isSecretLatch: true,
+    isClosedLatch: () => !backPanelOpen,
     isEnabled: () => !completed,
     onClick: () => {
       backPanelOpen = !backPanelOpen;
@@ -576,6 +587,50 @@ export function buildVault1Brass(host: VaultBuildHost): VaultChapterController {
         (socketId === 'v1-steel' && word === 'HEAVY') ||
         (socketId === 'v1-sphere' && word === 'MAGNETIC')
       );
+    },
+
+    getNextHint(query: HintQueryHost): HintTarget | null {
+      if (completed) return null;
+
+      if (layer === 1) {
+        if (layer1Solved) return null;
+        return (
+          resolveSwapHint(query, 'v1-glass', 'LIQUID') ??
+          (!backPanelOpen ? { type: 'custom', id: 'v1-back-panel' } : null)
+        );
+      }
+
+      if (layer === 2) {
+        if (layer2Solved) return null;
+        if (query.getSocketWord('v1-shadow') !== 'SOLID') {
+          return (
+            resolveSwapHint(query, 'v1-shadow', 'SOLID') ??
+            (!backPanelOpen ? { type: 'custom', id: 'v1-back-panel' } : null)
+          );
+        }
+        if (query.getSocketWord('v1-gear') !== 'MAGNETIC') {
+          return (
+            resolveSwapHint(query, 'v1-gear', 'MAGNETIC') ??
+            (!backPanelOpen ? { type: 'custom', id: 'v1-back-panel' } : null)
+          );
+        }
+        return null;
+      }
+
+      // Layer 3
+      if (!steelSmashed) {
+        return (
+          resolveSwapHint(query, 'v1-steel', 'HEAVY') ??
+          (!backPanelOpen ? { type: 'custom', id: 'v1-back-panel' } : null)
+        );
+      }
+      if (query.getSocketWord('v1-sphere') !== 'MAGNETIC') {
+        return (
+          resolveSwapHint(query, 'v1-sphere', 'MAGNETIC') ??
+          (!backPanelOpen ? { type: 'custom', id: 'v1-back-panel' } : null)
+        );
+      }
+      return null;
     },
 
     onRulesChanged(): void {

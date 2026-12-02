@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { CUBE_HALF, VaultBuildHost, VaultChapterController } from './shared';
+import {
+  CUBE_HALF,
+  HintQueryHost,
+  HintTarget,
+  resolveSwapHint,
+  VaultBuildHost,
+  VaultChapterController,
+} from './shared';
 import { PropertyPlateWord, VaultLayer } from '../types';
 
 export function buildVault3Obsidian(host: VaultBuildHost): VaultChapterController {
@@ -407,6 +414,14 @@ export function buildVault3Obsidian(host: VaultBuildHost): VaultChapterControlle
     id: 'v3-left-panel',
     hitbox: lPanelHit,
     highlightMesh: lPanelHl,
+    shimmerMount: {
+      parent: leftPanelGroup,
+      width: 1.92,
+      height: 1.62,
+      zOffset: 0.06,
+    },
+    isSecretLatch: true,
+    isClosedLatch: () => !leftPanelOpen,
     isEnabled: () => !completed,
     onClick: () => {
       leftPanelOpen = !leftPanelOpen;
@@ -584,6 +599,49 @@ export function buildVault3Obsidian(host: VaultBuildHost): VaultChapterControlle
         (socketId === 'v3-obsidian' && word === 'TRANSPARENT') ||
         (socketId === 'v3-sphere' && word === 'LIGHT')
       );
+    },
+
+    getNextHint(query: HintQueryHost): HintTarget | null {
+      if (completed) return null;
+
+      if (layer === 1) {
+        if (mirrorAligned) return null;
+        if (query.getSocketWord('v3-mirror') !== 'ROTATABLE') {
+          return (
+            resolveSwapHint(query, 'v3-mirror', 'ROTATABLE') ??
+            (!leftPanelOpen ? { type: 'custom', id: 'v3-left-panel' } : null)
+          );
+        }
+        return {
+          type: 'custom',
+          id: 'v3-top-mirror',
+          cameraPos: new THREE.Vector3(2.9, 4.9, 3.8),
+          cameraTarget: new THREE.Vector3(0, 1.55, 0),
+        };
+      }
+
+      if (layer === 2) {
+        if (layer2Solved) return null;
+        return (
+          resolveSwapHint(query, 'v3-beam', 'SOLID') ??
+          (!leftPanelOpen ? { type: 'custom', id: 'v3-left-panel' } : null)
+        );
+      }
+
+      // Layer 3
+      if (query.getSocketWord('v3-obsidian') !== 'TRANSPARENT') {
+        return (
+          resolveSwapHint(query, 'v3-obsidian', 'TRANSPARENT') ??
+          (!leftPanelOpen ? { type: 'custom', id: 'v3-left-panel' } : null)
+        );
+      }
+      if (query.getSocketWord('v3-sphere') !== 'LIGHT') {
+        return (
+          resolveSwapHint(query, 'v3-sphere', 'LIGHT') ??
+          (!leftPanelOpen ? { type: 'custom', id: 'v3-left-panel' } : null)
+        );
+      }
+      return null;
     },
 
     onRulesChanged(): void {

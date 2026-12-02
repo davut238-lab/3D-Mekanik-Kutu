@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  Eye,
   Lock,
   RotateCcw,
   Unlock,
@@ -32,6 +33,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSelectorOpen(false);
       if (e.key === 'r' || e.key === 'R') controller.resetCurrentVault();
+      if (e.key === 'h' || e.key === 'H') controller.triggerHintLens();
     };
     const onPointerDownOutside = (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -191,6 +193,27 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {!hud.completed && (
+              <button
+                type="button"
+                onClick={() => sceneRef.current?.triggerHintLens()}
+                aria-label="İpucu Merceği"
+                title="İpucu Merceği (H)"
+                className={`h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.hintActive
+                    ? 'bg-[#2a2212]/94 border-[#f5c75c]/80 text-[#ffe394]'
+                    : 'bg-[#14171e]/92 border-[#d4a44e]/25 text-[#e6dac6] hover:text-[#fff6e5] hover:border-[#d4a44e]/60'
+                }`}
+              >
+                <Eye
+                  className={`w-3.5 h-3.5 ${
+                    hud.hintActive ? 'text-[#ffd86b]' : 'text-[#d9aa52]'
+                  }`}
+                />
+                <span className="hidden sm:inline">İpucu</span>
+              </button>
+            )}
 
             <button
               type="button"

@@ -38,6 +38,7 @@ export interface VaultTextureSet {
   crackedGlassColor: THREE.CanvasTexture;
   crackedGlassBump: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
+  shimmerBand: THREE.CanvasTexture;
   getPlateTexture: (
     word: PlateWord,
     isSubject: boolean,
@@ -364,6 +365,33 @@ export function createVaultTextures(maxAnisotropy: number): VaultTextureSet {
   contactShadow.wrapT = THREE.ClampToEdgeWrapping;
   allTextures.push(contactShadow);
 
+  // 8b. Diagonal Specular Shimmer Glint Texture (hover & tap metallic sweep)
+  const smC = document.createElement('canvas');
+  smC.width = 256;
+  smC.height = 128;
+  const smctx = smC.getContext('2d')!;
+  const smGrad = smctx.createLinearGradient(28, 0, 228, 128);
+  smGrad.addColorStop(0.0, 'rgba(255, 238, 190, 0)');
+  smGrad.addColorStop(0.32, 'rgba(255, 238, 190, 0.14)');
+  smGrad.addColorStop(0.5, 'rgba(255, 250, 232, 0.88)');
+  smGrad.addColorStop(0.68, 'rgba(255, 228, 165, 0.14)');
+  smGrad.addColorStop(1.0, 'rgba(255, 238, 190, 0)');
+  smctx.fillStyle = smGrad;
+  smctx.fillRect(0, 0, 256, 128);
+  // Subtle vertical edge feathering so top/bottom fade gracefully
+  smctx.globalCompositeOperation = 'destination-in';
+  const vMask = smctx.createLinearGradient(0, 0, 0, 128);
+  vMask.addColorStop(0, 'rgba(0,0,0,0)');
+  vMask.addColorStop(0.14, 'rgba(0,0,0,1)');
+  vMask.addColorStop(0.86, 'rgba(0,0,0,1)');
+  vMask.addColorStop(1, 'rgba(0,0,0,0)');
+  smctx.fillStyle = vMask;
+  smctx.fillRect(0, 0, 256, 128);
+  const shimmerBand = prepTex(new THREE.CanvasTexture(smC), true, maxAnisotropy);
+  shimmerBand.wrapS = THREE.ClampToEdgeWrapping;
+  shimmerBand.wrapT = THREE.ClampToEdgeWrapping;
+  allTextures.push(shimmerBand);
+
   // 9. Engraved Physical Rule Plate Texture (Themed per Vault!)
   const getPlateTexture = (
     word: PlateWord,
@@ -506,6 +534,7 @@ export function createVaultTextures(maxAnisotropy: number): VaultTextureSet {
     crackedGlassColor,
     crackedGlassBump,
     contactShadow,
+    shimmerBand,
     getPlateTexture,
     dispose: () => {
       for (const t of allTextures) t.dispose();

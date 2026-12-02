@@ -113,6 +113,7 @@ export interface VaultHudSnapshot {
   layer: VaultLayer;
   completed: boolean;
   selectedWord: PropertyPlateWord | null;
+  hintActive: boolean;
   muted: boolean;
   unlockedVaults: VaultId[];
   completedVaults: VaultId[];

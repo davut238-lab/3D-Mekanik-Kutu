@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import {
   createGearGeometry,
   CUBE_HALF,
+  HintQueryHost,
+  HintTarget,
+  resolveSwapHint,
   VaultBuildHost,
   VaultChapterController,
 } from './shared';
@@ -236,6 +239,14 @@ export function buildVault2Frost(host: VaultBuildHost): VaultChapterController {
     id: 'v2-back-latch',
     hitbox: backLatchHit,
     highlightMesh: backLatchHl,
+    shimmerMount: {
+      parent: backLatchGroup,
+      width: 1.8,
+      height: 1.22,
+      zOffset: 0.06,
+    },
+    isSecretLatch: true,
+    isClosedLatch: () => !backLatchOpen,
     isEnabled: () => !completed,
     onClick: () => {
       backLatchOpen = !backLatchOpen;
@@ -517,6 +528,41 @@ export function buildVault2Frost(host: VaultBuildHost): VaultChapterController {
         (socketId === 'v2-time' && word === 'REVERSE') ||
         (socketId === 'v2-torch' && word === 'MAGNETIC')
       );
+    },
+
+    getNextHint(query: HintQueryHost): HintTarget | null {
+      if (completed) return null;
+
+      if (layer === 1) {
+        if (layer1Solved) return null;
+        return (
+          resolveSwapHint(query, 'v2-ice', 'MELT') ??
+          (!backLatchOpen ? { type: 'custom', id: 'v2-back-latch' } : null)
+        );
+      }
+
+      if (layer === 2) {
+        if (layer2Solved) return null;
+        return (
+          resolveSwapHint(query, 'v2-time', 'REVERSE') ??
+          (!backLatchOpen ? { type: 'custom', id: 'v2-back-latch' } : null)
+        );
+      }
+
+      // Layer 3
+      if (!outerRingHeated) {
+        return (
+          resolveSwapHint(query, 'v2-torch', 'MAGNETIC') ??
+          (!backLatchOpen ? { type: 'custom', id: 'v2-back-latch' } : null)
+        );
+      }
+      if (!pinSnapped) {
+        return (
+          resolveSwapHint(query, 'v2-ice', 'SOLID') ??
+          (!backLatchOpen ? { type: 'custom', id: 'v2-back-latch' } : null)
+        );
+      }
+      return null;
     },
 
     onRulesChanged(): void {

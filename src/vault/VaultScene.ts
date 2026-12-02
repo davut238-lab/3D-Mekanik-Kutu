@@ -6,6 +6,7 @@ import {
   BurstKind,
   CUBE_HALF,
   CustomInteractable,
+  HintTarget,
   VaultBuildHost,
   VaultChapterController,
 } from './builders/shared';
@@ -29,15 +30,32 @@ import {
 const _pointer = new THREE.Vector2();
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
+const _vC = new THREE.Vector3();
 const _quatTmp = new THREE.Quaternion();
+const _colorTmp = new THREE.Color();
 
 interface SocketVisual {
   socketId: string;
   plateGroup: THREE.Group;
   faceMesh: THREE.Mesh;
   frameGlow: THREE.Mesh;
+  shimmerMesh: THREE.Mesh;
   hitbox: THREE.Mesh;
   swapPulse: number;
+  shimmerSweep: number;
+  tapShimmer: number;
+  wasHovered: boolean;
+  baseEmissiveHex: number;
+  baseEmissiveIntensity: number;
+}
+
+interface CustomVisual {
+  shimmerMesh?: THREE.Mesh;
+  shimmerTravel: number;
+  shimmerSweep: number;
+  tapShimmer: number;
+  wasHovered: boolean;
+  baseHighlightColor: number;
 }
 
 interface Particle {
@@ -83,8 +101,20 @@ export class KineticVaultScene {
   private sockets = new Map<string, PlateSocketState>();
   private socketVisuals = new Map<string, SocketVisual>();
   private customInteractables = new Map<string, CustomInteractable>();
+  private customVisuals = new Map<string, CustomVisual>();
   private selectedSocketId: string | null = null;
   private hoveredHit: { type: 'socket'; id: string } | { type: 'custom'; id: string } | null = null;
+
+  // Smart Hint Lens 3D golden beacon & state
+  private activeHint: HintTarget | null = null;
+  private hintRemaining = 0;
+  private readonly hintDuration = 7.5;
+  private hintBeaconGroup = new THREE.Group();
+  private hintFrameInner!: THREE.Group;
+  private hintFramePulse!: THREE.Group;
+  private hintInnerMat!: THREE.MeshBasicMaterial;
+  private hintPulseMat!: THREE.MeshBasicMaterial;
+  private hintLight!: THREE.PointLight;
 
   // Camera transitions & impact shake
   private camGoalPos: THREE.Vector3 | null = null;
@@ -182,8 +212,10 @@ export class KineticVaultScene {
 
     this.buildStudioLighting();
     this.buildStudioPedestal();
+    this.buildHintBeacon();
     this.scene.add(this.vaultRoot);
     this.scene.add(this.particlesGroup);
+    this.scene.add(this.hintBeaconGroup);
 
     this.loadVault(this.vaultId, false);
 
@@ -302,6 +334,50 @@ export class KineticVaultScene {
     this.scene.add(pedestal);
   }
 
+  private buildHintBeacon(): void {
+    this.hintInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xffd562,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.hintPulseMat = new THREE.MeshBasicMaterial({
+      color: 0xffe48f,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    const makeRectFrame = (mat: THREE.MeshBasicMaterial, thickness: number): THREE.Group => {
+      const g = new THREE.Group();
+      const top = new THREE.Mesh(new THREE.PlaneGeometry(1 + thickness, thickness * 1.4), mat);
+      top.position.y = 0.5;
+      const bot = new THREE.Mesh(new THREE.PlaneGeometry(1 + thickness, thickness * 1.4), mat);
+      bot.position.y = -0.5;
+      const left = new THREE.Mesh(new THREE.PlaneGeometry(thickness, 1), mat);
+      left.position.x = -0.5;
+      const right = new THREE.Mesh(new THREE.PlaneGeometry(thickness, 1), mat);
+      right.position.x = 0.5;
+      g.add(top, bot, left, right);
+      return g;
+    };
+
+    this.hintFrameInner = makeRectFrame(this.hintInnerMat, 0.032);
+    this.hintFramePulse = makeRectFrame(this.hintPulseMat, 0.026);
+    this.hintFrameInner.renderOrder = 8;
+    this.hintFramePulse.renderOrder = 8;
+
+    this.hintLight = new THREE.PointLight(0xffcb52, 0, 4.2, 1.8);
+    this.hintLight.position.set(0, 0, 0.45);
+
+    this.hintBeaconGroup.add(this.hintFrameInner, this.hintFramePulse, this.hintLight);
+    this.hintBeaconGroup.visible = false;
+  }
+
   private applyThemeAtmosphere(id: VaultId): void {
     if (id === 1) {
       this.theme = 'brass';
@@ -342,9 +418,14 @@ export class KineticVaultScene {
     this.completed = false;
     this.selectedSocketId = null;
     this.hoveredHit = null;
+    this.activeHint = null;
+    this.hintRemaining = 0;
+    this.hintBeaconGroup.visible = false;
+    this.hintLight.intensity = 0;
     this.sockets.clear();
     this.socketVisuals.clear();
     this.customInteractables.clear();
+    this.customVisuals.clear();
     this.disposeGroup(this.vaultRoot);
 
     this.applyThemeAtmosphere(id);
@@ -361,6 +442,40 @@ export class KineticVaultScene {
       registerCustomInteractable: (item) => {
         item.hitbox.userData = { interactType: 'custom', customId: item.id };
         this.customInteractables.set(item.id, item);
+
+        let shimmerMesh: THREE.Mesh | undefined;
+        let shimmerTravel = 0;
+        if (item.shimmerMount) {
+          const { parent, width, height, zOffset } = item.shimmerMount;
+          shimmerMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(width * 0.46, height * 0.9),
+            new THREE.MeshBasicMaterial({
+              map: this.textures.shimmerBand,
+              color: 0xffe8b0,
+              transparent: true,
+              opacity: 0,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          shimmerMesh.position.set(0, 0, zOffset);
+          shimmerMesh.renderOrder = 6;
+          parent.add(shimmerMesh);
+          shimmerTravel = width * 0.24;
+        }
+
+        const baseHighlightColor = item.highlightMesh
+          ? (item.highlightMesh.material as THREE.MeshBasicMaterial).color.getHex()
+          : 0xffd26e;
+
+        this.customVisuals.set(item.id, {
+          shimmerMesh,
+          shimmerTravel,
+          shimmerSweep: 1,
+          tapShimmer: 0,
+          wasHovered: false,
+          baseHighlightColor,
+        });
       },
       getSocketWord: (socketId) => this.sockets.get(socketId)?.word,
       setSocketUnlocked: (socketId, unlocked) => {
@@ -379,11 +494,13 @@ export class KineticVaultScene {
       },
       setLayer: (nextLayer) => {
         this.layer = nextLayer;
+        this.clearHint(false);
         this.emitHud();
       },
       markCompleted: () => {
         this.completed = true;
         this.selectedSocketId = null;
+        this.clearHint(false);
         this.save = recordVaultCompletion(this.save, this.vaultId);
         this.emitHud();
       },
@@ -422,6 +539,94 @@ export class KineticVaultScene {
     this.save = { ...this.save, muted: this.audio.muted };
     writeMasterSave(this.save);
     this.emitHud();
+  }
+
+  /**
+   * Smart Hint Lens: identifies the exact next latch, hidden panel, mirror,
+   * or swappable rule plate, pulses it with golden light, and gently orbits
+   * the camera to frame that face of the cube.
+   */
+  public triggerHintLens(): void {
+    if (this.completed || !this.chapterController) return;
+
+    const target = this.chapterController.getNextHint({
+      selectedSocketId: this.selectedSocketId,
+      getSocketWord: (id) => this.sockets.get(id)?.word,
+      isSocketUnlocked: (id) => Boolean(this.sockets.get(id)?.unlocked),
+      findUnlockedSocketWithWord: (word, excludeId) => {
+        for (const [id, st] of this.sockets.entries()) {
+          if (id === excludeId) continue;
+          if (st.unlocked && st.word === word) return id;
+        }
+        return null;
+      },
+    });
+
+    if (!target) return;
+
+    this.activeHint = target;
+    this.hintRemaining = this.hintDuration;
+    this.audio.playHintLens();
+
+    // Trigger an immediate golden shimmer sweep on the hinted element
+    if (target.type === 'socket') {
+      const vis = this.socketVisuals.get(target.id);
+      if (vis) {
+        vis.shimmerSweep = 0;
+        vis.tapShimmer = 0.85;
+      }
+    } else {
+      const cvis = this.customVisuals.get(target.id);
+      if (cvis) {
+        cvis.shimmerSweep = 0;
+        cvis.tapShimmer = 0.85;
+      }
+    }
+
+    // Gently rotate camera toward the target face
+    if (target.cameraPos && target.cameraTarget) {
+      this.focusCamera(target.cameraPos, target.cameraTarget);
+    } else {
+      const targetObj =
+        target.type === 'socket'
+          ? this.socketVisuals.get(target.id)?.plateGroup
+          : this.customInteractables.get(target.id)?.hitbox;
+
+      if (targetObj) {
+        targetObj.updateWorldMatrix(true, false);
+        targetObj.getWorldPosition(_vA);
+        targetObj.getWorldQuaternion(_quatTmp);
+        _vB.set(0, 0, 1).applyQuaternion(_quatTmp).normalize();
+
+        // Subtle horizontal tangent offset for a natural three-quarter viewing angle
+        _vC.set(-_vB.z, 0, _vB.x);
+        if (_vC.lengthSq() > 0.001) _vC.normalize();
+        else _vC.set(1, 0, 0);
+
+        const camPos = new THREE.Vector3(
+          _vB.x * 5.25 + _vC.x * 0.85,
+          THREE.MathUtils.clamp(_vA.y + 1.05 + _vB.y * 1.35, 1.15, 5.1),
+          _vB.z * 5.25 + _vC.z * 0.85,
+        );
+        const camTarget = new THREE.Vector3(
+          0,
+          THREE.MathUtils.clamp(_vA.y * 0.45 + 0.12, -0.1, 1.55),
+          0,
+        );
+        this.focusCamera(camPos, camTarget);
+      }
+    }
+
+    this.emitHud();
+  }
+
+  private clearHint(emit = true): void {
+    const wasActive = this.activeHint !== null;
+    this.activeHint = null;
+    this.hintRemaining = 0;
+    this.hintBeaconGroup.visible = false;
+    this.hintLight.intensity = 0;
+    if (wasActive && emit) this.emitHud();
   }
 
   private addCarvedWallSlab(
@@ -547,6 +752,21 @@ export class KineticVaultScene {
     frameGlow.position.z = -0.015;
     plateGroup.add(frameGlow);
 
+    const shimmerMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.46, 0.36),
+      new THREE.MeshBasicMaterial({
+        map: this.textures.shimmerBand,
+        color: 0xffe9b5,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    shimmerMesh.position.set(0, 0, 0.044);
+    shimmerMesh.renderOrder = 6;
+    plateGroup.add(shimmerMesh);
+
     const hitbox = new THREE.Mesh(
       new THREE.BoxGeometry(1.06, 0.56, 0.3),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -562,8 +782,14 @@ export class KineticVaultScene {
       plateGroup,
       faceMesh,
       frameGlow,
+      shimmerMesh,
       hitbox,
       swapPulse: 0,
+      shimmerSweep: 1,
+      tapShimmer: 0,
+      wasHovered: false,
+      baseEmissiveHex: 0x000000,
+      baseEmissiveIntensity: 0,
     });
   }
 
@@ -576,8 +802,10 @@ export class KineticVaultScene {
       mats[4].map = this.textures.getPlateTexture(st.word, false, this.theme, isGlowing);
       const glowHex =
         this.theme === 'brass' ? 0x165260 : this.theme === 'frost' ? 0x5c2b0e : 0x4b156b;
-      mats[4].emissive.setHex(isGlowing ? glowHex : 0x000000);
-      mats[4].emissiveIntensity = isGlowing ? 0.6 : 0;
+      vis.baseEmissiveHex = isGlowing ? glowHex : 0x000000;
+      vis.baseEmissiveIntensity = isGlowing ? 0.6 : 0;
+      mats[4].emissive.setHex(vis.baseEmissiveHex);
+      mats[4].emissiveIntensity = vis.baseEmissiveIntensity;
       mats[4].needsUpdate = true;
     });
   }
@@ -586,6 +814,18 @@ export class KineticVaultScene {
     if (this.completed) return;
     const state = this.sockets.get(socketId);
     if (!state || !state.unlocked) return;
+
+    const clickedVis = this.socketVisuals.get(socketId);
+    if (clickedVis) {
+      clickedVis.tapShimmer = 1;
+      clickedVis.shimmerSweep = 0;
+      clickedVis.plateGroup.getWorldPosition(_vA);
+      this.spawnTapSpark(_vA);
+    }
+
+    if (this.activeHint?.type === 'socket' && this.activeHint.id === socketId) {
+      this.clearHint(false);
+    }
 
     if (!this.selectedSocketId) {
       this.selectedSocketId = socketId;
@@ -609,10 +849,19 @@ export class KineticVaultScene {
 
     const visA = this.socketVisuals.get(a.socketId);
     const visB = this.socketVisuals.get(b.socketId);
-    if (visA) visA.swapPulse = 1;
-    if (visB) visB.swapPulse = 1;
+    if (visA) {
+      visA.swapPulse = 1;
+      visA.tapShimmer = 1;
+      visA.shimmerSweep = 0;
+    }
+    if (visB) {
+      visB.swapPulse = 1;
+      visB.tapShimmer = 1;
+      visB.shimmerSweep = 0;
+    }
 
     this.selectedSocketId = null;
+    this.clearHint(false);
     this.audio.playPlateSwap();
     this.chapterController?.onRulesChanged();
     this.refreshAllPlateFaces();
@@ -676,6 +925,42 @@ export class KineticVaultScene {
         life: 0,
         maxLife: kind === 'victory' ? 1.8 + Math.random() * 0.9 : 0.9 + Math.random() * 0.5,
         gravity: kind === 'ember' ? 2.2 : 7.4,
+        scale0: s0,
+      });
+    }
+  }
+
+  /** Subtle golden micro-sparks on tapping any interactive plate or secret latch */
+  private spawnTapSpark(origin: THREE.Vector3): void {
+    const color = this.theme === 'obsidian' ? 0xe8b5ff : 0xffe08a;
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.1,
+        roughness: 0.15,
+        metalness: 0.4,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const mesh = new THREE.Mesh(this.dropGeo, mat);
+      const s0 = 0.22 + Math.random() * 0.2;
+      mesh.scale.setScalar(s0);
+      mesh.position.set(
+        origin.x + (Math.random() - 0.5) * 0.32,
+        origin.y + (Math.random() - 0.5) * 0.22,
+        origin.z + (Math.random() - 0.5) * 0.32,
+      );
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.45 + Math.random() * 0.95;
+      this.particlesGroup.add(mesh);
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 0.55 + Math.random() * 0.9, Math.sin(ang) * spd),
+        rotVel: new THREE.Vector3(4, 4, 4),
+        life: 0,
+        maxLife: 0.38 + Math.random() * 0.18,
+        gravity: 1.8,
         scale0: s0,
       });
     }
@@ -761,7 +1046,19 @@ export class KineticVaultScene {
     const hit = this.raycastInteractable(e.clientX, e.clientY);
     if (!hit) return;
     if (hit.type === 'custom') {
-      this.customInteractables.get(hit.id)?.onClick();
+      const item = this.customInteractables.get(hit.id);
+      if (!item) return;
+      const cvis = this.customVisuals.get(hit.id);
+      if (cvis) {
+        cvis.tapShimmer = 1;
+        cvis.shimmerSweep = 0;
+      }
+      item.hitbox.getWorldPosition(_vA);
+      this.spawnTapSpark(_vA);
+      if (this.activeHint?.type === 'custom' && this.activeHint.id === hit.id) {
+        this.clearHint(true);
+      }
+      item.onClick();
     } else if (hit.type === 'socket') {
       this.handleSocketClick(hit.id);
     }
@@ -795,60 +1092,283 @@ export class KineticVaultScene {
       layer: this.layer,
       completed: this.completed,
       selectedWord: selected ? selected.word : null,
+      hintActive: this.activeHint !== null,
       muted: this.audio.muted,
       unlockedVaults: [...this.save.unlockedVaults],
       completedVaults: [...this.save.completedVaults],
     });
   }
 
+  private updateHintBeacon(dt: number, elapsed: number): void {
+    if (!this.activeHint) {
+      this.hintBeaconGroup.visible = false;
+      this.hintLight.intensity = 0;
+      return;
+    }
+
+    this.hintRemaining -= dt;
+    if (this.hintRemaining <= 0) {
+      this.clearHint(true);
+      return;
+    }
+
+    const fadeOut = Math.min(1, this.hintRemaining / 0.85);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.8);
+    const expandWave = (elapsed * 1.15) % 1;
+
+    let anchorObj: THREE.Object3D | undefined;
+    let frameW = 1.06;
+    let frameH = 0.52;
+    let normalOffset = 0.065;
+
+    if (this.activeHint.type === 'socket') {
+      const vis = this.socketVisuals.get(this.activeHint.id);
+      if (vis) {
+        anchorObj = vis.plateGroup;
+        frameW = 1.04;
+        frameH = 0.5;
+        normalOffset = 0.065;
+      }
+    } else {
+      const item = this.customInteractables.get(this.activeHint.id);
+      if (item) {
+        anchorObj = item.shimmerMount ? item.shimmerMount.parent : item.hitbox;
+        if (item.shimmerMount) {
+          frameW = item.shimmerMount.width + 0.14;
+          frameH = item.shimmerMount.height + 0.14;
+          normalOffset = item.shimmerMount.zOffset + 0.035;
+        } else {
+          // e.g. Vault 3 top rotatable mirror
+          frameW = 0.72;
+          frameH = 0.72;
+          normalOffset = 0;
+        }
+      }
+    }
+
+    if (!anchorObj) {
+      this.clearHint(true);
+      return;
+    }
+
+    anchorObj.updateWorldMatrix(true, false);
+    anchorObj.getWorldPosition(_vA);
+    anchorObj.getWorldQuaternion(_quatTmp);
+
+    if (this.activeHint.id === 'v3-top-mirror') {
+      // Face upward slightly above the top pivoting mirror
+      this.hintBeaconGroup.position.set(_vA.x, _vA.y + 0.34, _vA.z);
+      this.hintBeaconGroup.rotation.set(-Math.PI / 2, 0, elapsed * 0.65);
+    } else {
+      _vB.set(0, 0, 1).applyQuaternion(_quatTmp).normalize();
+      this.hintBeaconGroup.position.copy(_vA).addScaledVector(_vB, normalOffset);
+      this.hintBeaconGroup.quaternion.copy(_quatTmp);
+    }
+
+    this.hintBeaconGroup.visible = true;
+    const breathScale = 1 + pulse * 0.04;
+    this.hintFrameInner.scale.set(frameW * breathScale, frameH * breathScale, 1);
+    this.hintInnerMat.opacity = (0.48 + pulse * 0.44) * fadeOut;
+
+    const pulseScale = 1 + expandWave * 0.24;
+    this.hintFramePulse.scale.set(frameW * pulseScale, frameH * pulseScale, 1);
+    this.hintPulseMat.opacity = (1 - expandWave) * 0.65 * fadeOut;
+
+    this.hintLight.intensity = (2.1 + pulse * 1.9) * fadeOut;
+  }
+
   private updateScene(dt: number, elapsed: number): void {
     this.chapterController?.update(dt, elapsed);
+    this.updateHintBeacon(dt, elapsed);
 
-    // Custom interactable hover highlights (sliding latches, rotating 3D mirror)
+    const hintFade = this.activeHint ? Math.min(1, this.hintRemaining / 0.85) : 0;
+    const hintPulse = 0.5 + 0.5 * Math.sin(elapsed * 5.8);
+
+    // Custom interactable hover, tap shimmer, ambient latch glint, and Hint Lens golden glow
     this.customInteractables.forEach((item) => {
-      if (!item.highlightMesh) return;
-      const isHovered = this.hoveredHit?.type === 'custom' && this.hoveredHit.id === item.id;
-      const mat = item.highlightMesh.material as THREE.MeshBasicMaterial;
-      const targetOpacity = item.isEnabled()
-        ? isHovered
-          ? 0.68
-          : item.id === 'v3-top-mirror'
-            ? 0.25 + Math.sin(elapsed * 5) * 0.12
-            : 0
-        : 0;
-      mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 12, dt);
+      const enabled = item.isEnabled();
+      const isHovered = enabled && this.hoveredHit?.type === 'custom' && this.hoveredHit.id === item.id;
+      const isHinted =
+        enabled && this.activeHint?.type === 'custom' && this.activeHint.id === item.id;
+      const cvis = this.customVisuals.get(item.id);
+
+      if (cvis) {
+        if (isHovered && !cvis.wasHovered) {
+          cvis.shimmerSweep = 0;
+        }
+        cvis.wasHovered = isHovered;
+        if (cvis.tapShimmer > 0) cvis.tapShimmer = Math.max(0, cvis.tapShimmer - dt * 2.4);
+        if (cvis.shimmerSweep < 1) {
+          cvis.shimmerSweep = Math.min(1, cvis.shimmerSweep + dt * 1.9);
+        }
+      }
+
+      // Subtle periodic ambient sheen on closed secret latches so players naturally notice them
+      let ambientGlint = 0;
+      let ambientSweepPos = 0;
+      if (enabled && item.isSecretLatch && (item.isClosedLatch?.() ?? true)) {
+        const cycle = (elapsed + 1.1) % 4.4;
+        if (cycle < 0.9) {
+          const p = cycle / 0.9;
+          ambientGlint = Math.sin(p * Math.PI);
+          ambientSweepPos = p * 2 - 1;
+        }
+      }
+
+      if (item.highlightMesh) {
+        const mat = item.highlightMesh.material as THREE.MeshBasicMaterial;
+        let targetOpacity = 0;
+        if (isHinted) {
+          mat.color.setHex(0xffd257);
+          targetOpacity = (0.38 + hintPulse * 0.44) * hintFade;
+        } else if (enabled) {
+          mat.color.setHex(cvis ? cvis.baseHighlightColor : 0xffd26e);
+          if (isHovered) {
+            targetOpacity = 0.44 + Math.sin(elapsed * 7.5) * 0.14;
+          } else if (cvis && cvis.tapShimmer > 0.01) {
+            targetOpacity = cvis.tapShimmer * 0.65;
+          } else if (item.id === 'v3-top-mirror') {
+            targetOpacity = 0.25 + Math.sin(elapsed * 5) * 0.12;
+          } else if (ambientGlint > 0.01) {
+            targetOpacity = ambientGlint * 0.16;
+          }
+        }
+        mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 12, dt);
+      }
+
+      if (cvis?.shimmerMesh) {
+        const smMat = cvis.shimmerMesh.material as THREE.MeshBasicMaterial;
+        if (!enabled) {
+          smMat.opacity = 0;
+        } else if (cvis.shimmerSweep < 1) {
+          const p = cvis.shimmerSweep;
+          cvis.shimmerMesh.position.x = (p * 2 - 1) * cvis.shimmerTravel;
+          const peak = cvis.tapShimmer > 0.05 ? 0.68 : 0.44;
+          smMat.opacity = Math.sin(p * Math.PI) * peak;
+        } else if (isHinted) {
+          const p = (elapsed * 0.95) % 1;
+          cvis.shimmerMesh.position.x = (p * 2 - 1) * cvis.shimmerTravel;
+          smMat.opacity = Math.sin(p * Math.PI) * 0.45 * hintFade;
+        } else if (isHovered) {
+          const p = (elapsed * 0.8) % 1;
+          cvis.shimmerMesh.position.x = (p * 2 - 1) * cvis.shimmerTravel;
+          smMat.opacity = Math.sin(p * Math.PI) * 0.24;
+        } else if (ambientGlint > 0.01) {
+          cvis.shimmerMesh.position.x = ambientSweepPos * cvis.shimmerTravel;
+          smMat.opacity = ambientGlint * 0.22;
+        } else {
+          smMat.opacity = THREE.MathUtils.damp(smMat.opacity, 0, 12, dt);
+        }
+      }
     });
 
-    // Swappable brass/obsidian plate hover, selection lift & swap bounce
+    // Swappable brass/obsidian plate hover shimmer, tap shimmer, selection lift, swap bounce & Hint Lens glow
     const candidateGlowHex =
       this.theme === 'brass' ? 0x62f0ff : this.theme === 'frost' ? 0xff9b42 : 0xdc7aff;
     this.socketVisuals.forEach((vis, id) => {
+      const unlocked = Boolean(this.sockets.get(id)?.unlocked);
       const isSelected = this.selectedSocketId === id;
-      const isHovered = this.hoveredHit?.type === 'socket' && this.hoveredHit.id === id;
-      const isCandidate = Boolean(
-        this.selectedSocketId &&
-          this.selectedSocketId !== id &&
-          this.sockets.get(id)?.unlocked,
-      );
+      const isHovered = unlocked && this.hoveredHit?.type === 'socket' && this.hoveredHit.id === id;
+      const isHinted =
+        unlocked && this.activeHint?.type === 'socket' && this.activeHint.id === id;
+      const isCandidate = Boolean(this.selectedSocketId && this.selectedSocketId !== id && unlocked);
+
+      if (isHovered && !vis.wasHovered) {
+        vis.shimmerSweep = 0;
+      }
+      vis.wasHovered = isHovered;
 
       if (vis.swapPulse > 0) vis.swapPulse = Math.max(0, vis.swapPulse - dt * 3.6);
+      if (vis.tapShimmer > 0) vis.tapShimmer = Math.max(0, vis.tapShimmer - dt * 2.5);
+      if (vis.shimmerSweep < 1) vis.shimmerSweep = Math.min(1, vis.shimmerSweep + dt * 2.1);
 
+      const hintLift = isHinted ? (0.045 + hintPulse * 0.045) * hintFade : 0;
       const targetZ =
-        (isSelected ? 0.13 : isHovered ? 0.055 : 0) + Math.sin(vis.swapPulse * Math.PI) * 0.16;
+        (isSelected ? 0.13 : isHovered ? 0.055 : hintLift) +
+        Math.sin(vis.swapPulse * Math.PI) * 0.16;
       vis.plateGroup.position.z = THREE.MathUtils.damp(vis.plateGroup.position.z, targetZ, 15, dt);
 
       const gMat = vis.frameGlow.material as THREE.MeshBasicMaterial;
-      if (isSelected) {
+      if (isHinted) {
+        gMat.color.setHex(0xffd257);
+        gMat.opacity = THREE.MathUtils.damp(
+          gMat.opacity,
+          (0.55 + hintPulse * 0.45) * hintFade,
+          14,
+          dt,
+        );
+      } else if (isSelected) {
         gMat.color.setHex(0xffd269);
         gMat.opacity = THREE.MathUtils.damp(gMat.opacity, 0.9, 14, dt);
       } else if (isCandidate) {
         gMat.color.setHex(candidateGlowHex);
-        gMat.opacity = THREE.MathUtils.damp(gMat.opacity, isHovered ? 0.85 : 0.35, 12, dt);
+        gMat.opacity = THREE.MathUtils.damp(gMat.opacity, isHovered ? 0.88 : 0.36, 12, dt);
       } else if (isHovered) {
-        gMat.color.setHex(0xf4cf7e);
-        gMat.opacity = THREE.MathUtils.damp(gMat.opacity, 0.55, 14, dt);
+        gMat.color.setHex(0xf6d586);
+        gMat.opacity = THREE.MathUtils.damp(
+          gMat.opacity,
+          0.5 + Math.sin(elapsed * 8) * 0.12,
+          14,
+          dt,
+        );
+      } else if (vis.tapShimmer > 0.01) {
+        gMat.color.setHex(0xffe194);
+        gMat.opacity = vis.tapShimmer * 0.72;
       } else {
         gMat.opacity = THREE.MathUtils.damp(gMat.opacity, 0, 12, dt);
+      }
+
+      // Subtle emissive warm glow on front face when hinted, hovered, or tapped
+      const faceMat = (vis.faceMesh.material as THREE.MeshStandardMaterial[])[4];
+      if (isHinted) {
+        _colorTmp.setHex(0x9e680e);
+        faceMat.emissive.lerp(_colorTmp, Math.min(1, dt * 10));
+        faceMat.emissiveIntensity = THREE.MathUtils.damp(
+          faceMat.emissiveIntensity,
+          (0.38 + hintPulse * 0.55) * hintFade,
+          12,
+          dt,
+        );
+      } else if (isHovered || vis.tapShimmer > 0.05) {
+        _colorTmp.setHex(vis.baseEmissiveHex !== 0 ? vis.baseEmissiveHex : 0x5c4418);
+        faceMat.emissive.lerp(_colorTmp, Math.min(1, dt * 12));
+        const boost = Math.max(isHovered ? 0.28 : 0, vis.tapShimmer * 0.48);
+        faceMat.emissiveIntensity = THREE.MathUtils.damp(
+          faceMat.emissiveIntensity,
+          vis.baseEmissiveIntensity + boost,
+          12,
+          dt,
+        );
+      } else {
+        _colorTmp.setHex(vis.baseEmissiveHex);
+        faceMat.emissive.lerp(_colorTmp, Math.min(1, dt * 10));
+        faceMat.emissiveIntensity = THREE.MathUtils.damp(
+          faceMat.emissiveIntensity,
+          vis.baseEmissiveIntensity,
+          10,
+          dt,
+        );
+      }
+
+      // Diagonal specular metallic sheen sweep across plate face
+      const smMat = vis.shimmerMesh.material as THREE.MeshBasicMaterial;
+      if (!unlocked) {
+        smMat.opacity = 0;
+      } else if (vis.shimmerSweep < 1) {
+        const p = vis.shimmerSweep;
+        vis.shimmerMesh.position.x = (p * 2 - 1) * 0.22;
+        const peak = vis.tapShimmer > 0.05 ? 0.74 : 0.48;
+        smMat.opacity = Math.sin(p * Math.PI) * peak;
+      } else if (isHinted) {
+        const p = (elapsed * 1.1) % 1;
+        vis.shimmerMesh.position.x = (p * 2 - 1) * 0.22;
+        smMat.opacity = Math.sin(p * Math.PI) * 0.56 * hintFade;
+      } else if (isHovered) {
+        const p = (elapsed * 0.9) % 1;
+        vis.shimmerMesh.position.x = (p * 2 - 1) * 0.22;
+        smMat.opacity = Math.sin(p * Math.PI) * 0.26;
+      } else {
+        smMat.opacity = THREE.MathUtils.damp(smMat.opacity, 0, 12, dt);
       }
     });
 
@@ -970,6 +1490,7 @@ export class KineticVaultScene {
 
     this.disposeGroup(this.vaultRoot);
     this.disposeGroup(this.particlesGroup);
+    this.disposeGroup(this.hintBeaconGroup);
     this.shardGeo.dispose();
     this.dropGeo.dispose();
     this.textures.dispose();

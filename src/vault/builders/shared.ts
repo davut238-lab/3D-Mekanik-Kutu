@@ -62,12 +62,64 @@ export interface CustomInteractable {
   id: string;
   hitbox: THREE.Mesh;
   highlightMesh?: THREE.Mesh;
+  /** Optional parent group + [width, height, zOffset] for diagonal shimmer sweep & golden hint frame */
+  shimmerMount?: {
+    parent: THREE.Object3D;
+    width: number;
+    height: number;
+    zOffset: number;
+  };
+  /** True for secret sliding panels/latches that receive subtle periodic ambient glint */
+  isSecretLatch?: boolean;
+  /** Optional check for whether this latch is still closed / undiscovered */
+  isClosedLatch?: () => boolean;
   skipFrontNormalCheck?: boolean;
   isEnabled: () => boolean;
   onClick: () => void;
 }
 
 export type BurstKind = 'water' | 'glass' | 'ember' | 'frost' | 'violet' | 'victory';
+
+export interface HintQueryHost {
+  selectedSocketId: string | null;
+  getSocketWord: (socketId: string) => PropertyPlateWord | undefined;
+  isSocketUnlocked: (socketId: string) => boolean;
+  findUnlockedSocketWithWord: (
+    word: PropertyPlateWord,
+    excludeSocketId?: string,
+  ) => string | null;
+}
+
+export interface HintTarget {
+  type: 'socket' | 'custom';
+  id: string;
+  cameraPos?: THREE.Vector3;
+  cameraTarget?: THREE.Vector3;
+}
+
+/**
+ * Smart 2-step swap hint resolver:
+ * - If player already picked the needed plate, points to the target socket.
+ * - If player already picked the target socket, points to the needed plate.
+ * - Otherwise points to the needed plate first so the player discovers it naturally.
+ */
+export function resolveSwapHint(
+  query: HintQueryHost,
+  targetSocketId: string,
+  neededWord: PropertyPlateWord,
+): HintTarget | null {
+  if (query.getSocketWord(targetSocketId) === neededWord) return null;
+  const sourceSocketId = query.findUnlockedSocketWithWord(neededWord, targetSocketId);
+  if (!sourceSocketId) return null;
+
+  if (query.selectedSocketId === sourceSocketId) {
+    return { type: 'socket', id: targetSocketId };
+  }
+  if (query.selectedSocketId === targetSocketId) {
+    return { type: 'socket', id: sourceSocketId };
+  }
+  return { type: 'socket', id: sourceSocketId };
+}
 
 export interface VaultBuildHost {
   root: THREE.Group;
@@ -113,6 +165,7 @@ export interface VaultBuildHost {
 
 export interface VaultChapterController {
   isActiveGlowingPlate: (socketId: string, word: PropertyPlateWord) => boolean;
+  getNextHint: (query: HintQueryHost) => HintTarget | null;
   onRulesChanged: () => void;
   update: (dt: number, elapsed: number) => void;
 }
