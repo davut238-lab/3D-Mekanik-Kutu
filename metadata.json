@@ -1,0 +1,6 @@
+{
+  "name": "Relic Architect",
+  "description": "A tactile 3D rule-shifter puzzle game set on an ancient alchemist's workbench. Swap engraved stone tablets to transform glass, stone, wind, and gravity.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
