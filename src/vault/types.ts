@@ -1,56 +1,119 @@
-export type CubeFace = 'front' | 'right' | 'left' | 'back' | 'top';
+export type VaultId = 1 | 2 | 3;
+export type VaultLayer = 1 | 2 | 3;
 
-export type SubjectPlateWord = 'GLASS' | 'SPHERE' | 'SHADOW' | 'GEAR' | 'STEEL';
+export type SubjectPlateWord =
+  | 'GLASS'
+  | 'SPHERE'
+  | 'SHADOW'
+  | 'GEAR'
+  | 'STEEL'
+  | 'ICE'
+  | 'TORCH'
+  | 'TIME'
+  | 'MIRROR'
+  | 'BEAM'
+  | 'OBSIDIAN';
+
 export type PropertyPlateWord =
   | 'SOLID'
   | 'LIQUID'
   | 'HEAVY'
   | 'TRANSPARENT'
   | 'RUSTED'
-  | 'MAGNETIC';
+  | 'MAGNETIC'
+  | 'LIT'
+  | 'MELT'
+  | 'BROKEN'
+  | 'FORWARD'
+  | 'REVERSE'
+  | 'FIXED'
+  | 'ENERGY'
+  | 'ROTATABLE'
+  | 'LIGHT';
 
 export type PlateWord = SubjectPlateWord | PropertyPlateWord;
+export type PlateTheme = 'brass' | 'frost' | 'obsidian';
 
-export type SocketId =
-  | 'front-glass-prop'
-  | 'front-sphere-prop'
-  | 'right-spare'
-  | 'left-shadow-prop'
-  | 'left-gear-prop'
-  | 'back-spare-1'
-  | 'back-spare-2'
-  | 'top-steel-prop';
+export const PLATE_WORD_TR: Record<PlateWord, string> = {
+  // Subjects
+  GLASS: 'CAM',
+  SPHERE: 'KÜRE',
+  SHADOW: 'GÖLGE',
+  GEAR: 'DİŞLİ',
+  STEEL: 'ÇELİK',
+  ICE: 'BUZ',
+  TORCH: 'MEŞALE',
+  TIME: 'ZAMAN',
+  MIRROR: 'AYNA',
+  BEAM: 'IŞIN',
+  OBSIDIAN: 'OBSİDYEN',
+  // Properties
+  SOLID: 'KATI',
+  LIQUID: 'SIVI',
+  HEAVY: 'AĞIR',
+  TRANSPARENT: 'ŞEFFAF',
+  RUSTED: 'PASLI',
+  MAGNETIC: 'MANYETİK',
+  LIT: 'YANAN',
+  MELT: 'ERİT',
+  BROKEN: 'KIRIK',
+  FORWARD: 'İLERİ',
+  REVERSE: 'GERİ',
+  FIXED: 'SABİT',
+  ENERGY: 'ENERJİ',
+  ROTATABLE: 'DÖNER',
+  LIGHT: 'HAFİF',
+};
+
+export interface VaultMeta {
+  id: VaultId;
+  name: string;
+  subtitle: string;
+  theme: PlateTheme;
+}
+
+export const VAULT_CATALOG: VaultMeta[] = [
+  {
+    id: 1,
+    name: 'Pirinç Kasa',
+    subtitle: 'Cam · Gölge · Manyetizma',
+    theme: 'brass',
+  },
+  {
+    id: 2,
+    name: 'Zaman ve Buz Kasası',
+    subtitle: 'Buz · Ateş · Ters Zaman',
+    theme: 'frost',
+  },
+  {
+    id: 3,
+    name: 'Obsidyen Prizma Kasası',
+    subtitle: 'Lazer · Ayna · Katı Işın',
+    theme: 'obsidian',
+  },
+];
 
 export interface PlateSocketState {
-  socketId: SocketId;
-  face: CubeFace;
+  socketId: string;
   subject?: SubjectPlateWord;
   word: PropertyPlateWord;
   unlocked: boolean;
 }
 
-export type VaultLayer = 1 | 2 | 3;
-
-export interface VaultHudSnapshot {
-  layer: VaultLayer;
-  completed: boolean;
-  selectedSocketId: SocketId | null;
-  selectedWord: PropertyPlateWord | null;
+export interface MasterSaveData {
+  unlockedVaults: VaultId[];
+  completedVaults: VaultId[];
+  currentVault: VaultId;
   muted: boolean;
-  backPanelOpen: boolean;
 }
 
-export const PLATE_WORD_LABELS: Record<PlateWord, string> = {
-  GLASS: 'CAM',
-  SPHERE: 'KÜRE',
-  SHADOW: 'GÖLGE',
-  GEAR: 'ÇARK',
-  STEEL: 'ÇELİK',
-  SOLID: 'KATI',
-  LIQUID: 'SIVI',
-  HEAVY: 'AĞIR',
-  TRANSPARENT: 'SAYDAM',
-  RUSTED: 'PASLI',
-  MAGNETIC: 'MANYETİK',
-};
-
+export interface VaultHudSnapshot {
+  vaultId: VaultId;
+  vaultName: string;
+  layer: VaultLayer;
+  completed: boolean;
+  selectedWord: PropertyPlateWord | null;
+  muted: boolean;
+  unlockedVaults: VaultId[];
+  completedVaults: VaultId[];
+}

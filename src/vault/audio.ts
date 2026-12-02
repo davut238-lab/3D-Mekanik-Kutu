@@ -1,7 +1,8 @@
 /**
- * Procedural Web Audio API synthesizer for Kinetic Vault.
- * Synthesizes heavy metallic clunks, mechanical gear whirring, wooden latches,
- * glass melting/shattering, magnetic hums, and unfolding harmonic chords.
+ * Procedural Web Audio API synthesizer for all 3 Kinetic Vault chapters.
+ * Zero external files — synthesizes brass clunks, gears, wood latches,
+ * glass melts/shatters, ice steam hiss, reverse-time rewinds, freeze snaps,
+ * mirror ratchets, neon-violet laser hums, and grand unfolding chords.
  */
 export class VaultAudio {
   private ctx: AudioContext | null = null;
@@ -20,7 +21,7 @@ export class VaultAudio {
       this.ctx.resume().catch(() => {});
     }
     if (this.ctx && !this.noiseBuf) {
-      const len = Math.floor(this.ctx.sampleRate * 1.4);
+      const len = Math.floor(this.ctx.sampleRate * 1.5);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -29,32 +30,28 @@ export class VaultAudio {
     return this.ctx;
   }
 
-  /** Crisp brass latch click when selecting a plate */
   public playSelect(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(680, now);
-    osc.frequency.exponentialRampToValueAtTime(1120, now + 0.045);
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(1080, now + 0.045);
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.1, now + 0.008);
+    g.gain.linearRampToValueAtTime(0.095, now + 0.008);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
     osc.connect(g).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.085);
   }
 
-  /** Heavy metallic brass plate clunk + socket lock snap when swapping two plates */
   public playPlateSwap(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Metallic slide scrape
     if (this.noiseBuf) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuf;
@@ -65,19 +62,18 @@ export class VaultAudio {
       bp.Q.value = 4.2;
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.001, now);
-      ng.gain.linearRampToValueAtTime(0.12, now + 0.03);
+      ng.gain.linearRampToValueAtTime(0.11, now + 0.03);
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       n.connect(bp).connect(ng).connect(ctx.destination);
       n.start(now);
       n.stop(now + 0.2);
     }
 
-    // Heavy brass lock clunk
     const clunk = ctx.createOscillator();
     const cg = ctx.createGain();
     clunk.type = 'sine';
     clunk.frequency.setValueAtTime(195, now + 0.14);
-    clunk.frequency.exponentialRampToValueAtTime(62, now + 0.28);
+    clunk.frequency.exponentialRampToValueAtTime(60, now + 0.28);
     cg.gain.setValueAtTime(0.001, now + 0.14);
     cg.gain.linearRampToValueAtTime(0.24, now + 0.155);
     cg.gain.exponentialRampToValueAtTime(0.001, now + 0.31);
@@ -85,26 +81,23 @@ export class VaultAudio {
     clunk.start(now + 0.14);
     clunk.stop(now + 0.33);
 
-    // High brass ring ping
     const ping = ctx.createOscillator();
     const pg = ctx.createGain();
     ping.type = 'sine';
     ping.frequency.setValueAtTime(1318.5, now + 0.155);
     pg.gain.setValueAtTime(0.001, now + 0.155);
-    pg.gain.linearRampToValueAtTime(0.06, now + 0.165);
+    pg.gain.linearRampToValueAtTime(0.055, now + 0.165);
     pg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
     ping.connect(pg).connect(ctx.destination);
     ping.start(now + 0.155);
     ping.stop(now + 0.44);
   }
 
-  /** Mahogany panel slide + latch release on the Back Face */
   public playWoodSlide(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Initial brass latch snap
     const click = ctx.createOscillator();
     const cg = ctx.createGain();
     click.type = 'square';
@@ -117,18 +110,17 @@ export class VaultAudio {
     click.start(now);
     click.stop(now + 0.05);
 
-    // Wood-on-wood friction glide
     if (this.noiseBuf) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuf;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.setValueAtTime(420, now + 0.03);
-      bp.frequency.linearRampToValueAtTime(280, now + 0.38);
+      bp.frequency.linearRampToValueAtTime(270, now + 0.38);
       bp.Q.value = 2.0;
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.001, now + 0.03);
-      ng.gain.linearRampToValueAtTime(0.16, now + 0.09);
+      ng.gain.linearRampToValueAtTime(0.15, now + 0.09);
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
       n.connect(bp).connect(ng).connect(ctx.destination);
       n.start(now + 0.03);
@@ -136,14 +128,11 @@ export class VaultAudio {
     }
   }
 
-  /** Glass dome liquefying into shimmering droplets */
   public playGlassMelt(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-
-    const drops = [980, 740, 1180, 620, 890, 520];
-    drops.forEach((f, idx) => {
+    [980, 740, 1180, 620, 890, 520].forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
@@ -159,14 +148,162 @@ export class VaultAudio {
     });
   }
 
-  /** Shadow bridge crystallizing into solid matter */
-  public playShadowSolidify(): void {
+  /** Vault 2: Torch melting solid ice block (steam hiss + cracking ice) */
+  public playIceMeltHiss(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    const notes = [146.83, 220, 293.66, 440];
-    notes.forEach((freq, i) => {
+    if (this.noiseBuf) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(3400, now);
+      hp.frequency.exponentialRampToValueAtTime(1600, now + 0.95);
+      hp.Q.value = 1.4;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.18, now + 0.08);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+      n.connect(hp).connect(ng).connect(ctx.destination);
+      n.start(now);
+      n.stop(now + 1.05);
+    }
+
+    [1920, 2480, 1450].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      const t = now + i * 0.14;
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 0.12);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.06, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.16);
+    });
+  }
+
+  /** Vault 2: Reverse-time rewind swirl + wooden gear snapping back together */
+  public playTimeRewind(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const sweep = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sweep.type = 'triangle';
+    sweep.frequency.setValueAtTime(180, now);
+    sweep.frequency.exponentialRampToValueAtTime(920, now + 0.85);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.12, now + 0.7);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+    sweep.connect(sg).connect(ctx.destination);
+    sweep.start(now);
+    sweep.stop(now + 0.95);
+
+    for (let i = 0; i < 8; i++) {
+      const t = now + i * 0.09;
+      const tick = ctx.createOscillator();
+      const tg = ctx.createGain();
+      tick.type = 'sine';
+      tick.frequency.setValueAtTime(340 + i * 85, t);
+      tg.gain.setValueAtTime(0.001, t);
+      tg.gain.linearRampToValueAtTime(0.065, t + 0.01);
+      tg.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      tick.connect(tg).connect(ctx.destination);
+      tick.start(t);
+      tick.stop(t + 0.07);
+    }
+  }
+
+  /** Vault 2: Freezing inner lock pin snapping cleanly */
+  public playFreezeSnap(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    [1760, 2349.3, 3136].forEach((f, idx) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      const t = now + idx * 0.055;
+      o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.07, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.28);
+    });
+
+    const snap = ctx.createOscillator();
+    const sg = ctx.createGain();
+    snap.type = 'sawtooth';
+    snap.frequency.setValueAtTime(520, now + 0.22);
+    snap.frequency.exponentialRampToValueAtTime(95, now + 0.34);
+    sg.gain.setValueAtTime(0.001, now + 0.22);
+    sg.gain.linearRampToValueAtTime(0.18, now + 0.23);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    snap.connect(sg).connect(ctx.destination);
+    snap.start(now + 0.22);
+    snap.stop(now + 0.38);
+  }
+
+  /** Vault 3: Precision optical mirror ratchet click */
+  public playMirrorClick(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [880, 1320].forEach((f, idx) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      const t = now + idx * 0.035;
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.72, t + 0.05);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.1, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.08);
+    });
+  }
+
+  /** Vault 3: Neon-violet laser beam lock & solid-light hum */
+  public playLaserHum(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    [220, 440, 659.25].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = i === 0 ? 'sawtooth' : 'sine';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, now);
+      lp.frequency.exponentialRampToValueAtTime(2400, now + 0.35);
+      o.frequency.setValueAtTime(f * 0.92, now);
+      o.frequency.exponentialRampToValueAtTime(f, now + 0.22);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.05 : 0.07, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+      o.connect(lp).connect(g).connect(ctx.destination);
+      o.start(now);
+      o.stop(now + 0.78);
+    });
+  }
+
+  public playShadowSolidify(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [146.83, 220, 293.66, 440].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'triangle';
@@ -182,13 +319,11 @@ export class VaultAudio {
     });
   }
 
-  /** Mechanical gear whirring + rhythmic brass ratchet clicks */
   public playGearWhir(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Electric-magnetic hum ramp
     const hum = ctx.createOscillator();
     const hg = ctx.createGain();
     hum.type = 'sawtooth';
@@ -199,13 +334,12 @@ export class VaultAudio {
     hum.frequency.setValueAtTime(88, now);
     hum.frequency.linearRampToValueAtTime(142, now + 0.9);
     hg.gain.setValueAtTime(0.001, now);
-    hg.gain.linearRampToValueAtTime(0.09, now + 0.15);
+    hg.gain.linearRampToValueAtTime(0.085, now + 0.15);
     hg.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
     hum.connect(lp).connect(hg).connect(ctx.destination);
     hum.start(now);
     hum.stop(now + 1.3);
 
-    // Rapid toothed gear clicks
     for (let i = 0; i < 12; i++) {
       const t = now + i * 0.085;
       const tick = ctx.createOscillator();
@@ -214,7 +348,7 @@ export class VaultAudio {
       tick.frequency.setValueAtTime(760 + (i % 2) * 140, t);
       tick.frequency.exponentialRampToValueAtTime(240, t + 0.03);
       tg.gain.setValueAtTime(0.001, t);
-      tg.gain.linearRampToValueAtTime(0.065, t + 0.005);
+      tg.gain.linearRampToValueAtTime(0.06, t + 0.005);
       tg.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
       tick.connect(tg).connect(ctx.destination);
       tick.start(t);
@@ -222,26 +356,23 @@ export class VaultAudio {
     }
   }
 
-  /** Heavy compartment unlock mechanism (bolts sliding + mechanical rumble) */
   public playCompartmentOpen(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Deep brass bolt thud
     const bolt = ctx.createOscillator();
     const bg = ctx.createGain();
     bolt.type = 'sine';
     bolt.frequency.setValueAtTime(140, now);
     bolt.frequency.exponentialRampToValueAtTime(42, now + 0.34);
     bg.gain.setValueAtTime(0.001, now);
-    bg.gain.linearRampToValueAtTime(0.26, now + 0.02);
+    bg.gain.linearRampToValueAtTime(0.25, now + 0.02);
     bg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     bolt.connect(bg).connect(ctx.destination);
     bolt.start(now);
     bolt.stop(now + 0.4);
 
-    // Mechanical gear slide noise
     if (this.noiseBuf) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuf;
@@ -252,14 +383,13 @@ export class VaultAudio {
       bp.Q.value = 1.8;
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.001, now + 0.08);
-      ng.gain.linearRampToValueAtTime(0.18, now + 0.2);
+      ng.gain.linearRampToValueAtTime(0.17, now + 0.2);
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
       n.connect(bp).connect(ng).connect(ctx.destination);
       n.start(now + 0.08);
       n.stop(now + 0.78);
     }
 
-    // Cyan rune harmonic confirmation
     [440, 659.25].forEach((f, idx) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
@@ -275,13 +405,11 @@ export class VaultAudio {
     });
   }
 
-  /** Heavy Steel Block shattering the Cracked Glass Floor */
   public playGlassShatter(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Steel impact boom
     const boom = ctx.createOscillator();
     const bg = ctx.createGain();
     boom.type = 'sawtooth';
@@ -297,7 +425,6 @@ export class VaultAudio {
     boom.start(now);
     boom.stop(now + 0.48);
 
-    // High crystalline glass shards burst
     if (this.noiseBuf) {
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuf;
@@ -313,8 +440,7 @@ export class VaultAudio {
       n.stop(now + 0.45);
     }
 
-    const shards = [2450, 3120, 1890, 2760, 3580];
-    shards.forEach((f, idx) => {
+    [2450, 3120, 1890, 2760, 3580].forEach((f, idx) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = 'triangle';
@@ -329,28 +455,24 @@ export class VaultAudio {
     });
   }
 
-  /** Magnetic levitation + grand mechanical vault unfolding chord */
   public playVaultComplete(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Ascending magnetic levitation shimmer
     const sweep = ctx.createOscillator();
     const sg = ctx.createGain();
     sweep.type = 'sine';
     sweep.frequency.setValueAtTime(220, now);
     sweep.frequency.exponentialRampToValueAtTime(880, now + 0.65);
     sg.gain.setValueAtTime(0.001, now);
-    sg.gain.linearRampToValueAtTime(0.09, now + 0.12);
+    sg.gain.linearRampToValueAtTime(0.085, now + 0.12);
     sg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
     sweep.connect(sg).connect(ctx.destination);
     sweep.start(now);
     sweep.stop(now + 0.75);
 
-    // Grand unfolding resonant brass & crystal chord (C#m9 / E Maj9 mystery resolve)
-    const notes = [261.63, 329.63, 392.0, 493.88, 587.33, 783.99, 1046.5];
-    notes.forEach((freq, i) => {
+    [261.63, 329.63, 392.0, 493.88, 587.33, 783.99, 1046.5].forEach((freq, i) => {
       const o1 = ctx.createOscillator();
       const o2 = ctx.createOscillator();
       const g = ctx.createGain();
